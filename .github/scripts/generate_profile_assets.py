@@ -54,15 +54,26 @@ PROFILE = {
     "initials": "FH",
     "title": "AI/ML Engineer",
     "focus": "Agentic AI · Graph ML · HPC / Local LLMs",
-    "now": "AI Engineer, Transformation Office @ PT Tunas Ridean Tbk",
+    "now": "AI Engineer @ Telkom Indonesia",
     "status": "Open to full-time roles · early 2027",
     "location": "JAKARTA, ID",
 }
 
-STATIC_STATS = [
-    ("3.88", "GPA · cum laude"),
-    ("42", "certifications"),
-]
+# Rank lower bounds per metric, best first: SSS, SS, S, A, B; below that is C.
+RANKS = ("SSS", "SS", "S", "A", "B")
+THRESHOLDS = {
+    "contributions": (3000, 2000, 1000, 500, 100),
+    "followers": (200, 100, 50, 20, 5),
+    "stars": (500, 200, 100, 30, 5),
+    "repo_count": (100, 60, 40, 20, 8),
+    "prs": (500, 300, 150, 50, 10),
+    "issues": (200, 100, 50, 20, 5),
+    "languages": (14, 11, 8, 6, 4),
+}
+
+
+def rank(metric, value):
+    return next((name for name, bound in zip(RANKS, THRESHOLDS[metric]) if value >= bound), "C")
 
 ICONS_FILE = os.path.join(os.path.dirname(__file__), "..", "icons", "simple-icons.json")
 
@@ -94,6 +105,9 @@ LINK_PATH = (
 QUERY = """
 query($login: String!, $after: String) {
   user(login: $login) {
+    followers { totalCount }
+    issues { totalCount }
+    pullRequests { totalCount }
     contributionsCollection {
       contributionCalendar { totalContributions }
     }
@@ -104,6 +118,7 @@ query($login: String!, $after: String) {
       nodes {
         stargazerCount
         primaryLanguage { name color }
+        languages(first: 10) { nodes { name } }
       }
     }
   }
@@ -145,6 +160,10 @@ def fetch_profile(token, login):
         "contributions": user["contributionsCollection"]["contributionCalendar"]["totalContributions"],
         "repo_count": user["repositories"]["totalCount"],
         "stars": sum(repo["stargazerCount"] for repo in repos),
+        "followers": user["followers"]["totalCount"],
+        "issues": user["issues"]["totalCount"],
+        "prs": user["pullRequests"]["totalCount"],
+        "languages": len({n["name"] for repo in repos for n in repo["languages"]["nodes"]}),
         "repos": repos,
     }
 
@@ -152,10 +171,10 @@ def fetch_profile(token, login):
 def fetch_with_fallback(login):
     # STATS_TOKEN (PAT) sees private contributions but expires; the
     # workflow's own GITHUB_TOKEN never expires, so it is the fallback.
-    tokens = [(name, os.environ.get(name)) for name in ("STATS_TOKEN", "GITHUB_TOKEN")]
+    tokens = [(name, os.environ.get(name)) for name in ("STATS_TOKEN", "GH_TOKEN", "GITHUB_TOKEN")]
     tokens = [(name, token) for name, token in tokens if token]
     if not tokens:
-        sys.exit("Set STATS_TOKEN or GITHUB_TOKEN")
+        sys.exit("Set STATS_TOKEN, GH_TOKEN or GITHUB_TOKEN")
     for index, (name, token) in enumerate(tokens):
         try:
             return fetch_profile(token, login)
@@ -279,19 +298,37 @@ def render_identity(p):
 
 
 def render_stats_row(data, y=218):
-    cells = [
-        (compact(data["contributions"]), "contributions"),
-        (str(data["repo_count"]), "public repos"),
-        (str(data["stars"]), "stars earned"),
-        *STATIC_STATS,
+    cells = [  # (metric, value, label)
+        ("contributions", compact(data["contributions"]), "contributions"),
+        ("followers", str(data["followers"]), "followers"),
+        ("stars", str(data["stars"]), "stars earned"),
+        ("repo_count", str(data["repo_count"]), "public repos"),
+        ("prs", str(data["prs"]), "pull requests"),
+        ("issues", str(data["issues"]), "issues"),
+        ("languages", str(data["languages"]), "languages"),
     ]
     cell_w = (WIDTH - 76) / len(cells)
     parts = []
-    for index, (value, label) in enumerate(cells):
+    for index, (metric, value, label) in enumerate(cells):
         x = 38 + index * cell_w
-        parts.append(text(f"{x:.1f}", y, value, SERIF, 30, ACCENT if index < 3 else INK, "font-weight='500'"))
-        parts.append(text(f"{x:.1f}", y + 18, label.upper(), MONO, 10, MUTED, "letter-spacing='1'"))
-    return "".join(parts), ", ".join(f"{value} {label}" for value, label in cells)
+        pill_x = x + cell_w - 40
+        parts.append(
+            f"<g class='rk' style='animation-delay:{index * 0.12:.2f}s'>"
+            + text(f"{x:.1f}", y, value, SERIF, 30, ACCENT if index < 3 else INK, "font-weight='500'")
+            + text(f"{x:.1f}", y + 18, label.upper(), MONO, 10, MUTED, "letter-spacing='1'")
+            + f"<rect x='{pill_x:.1f}' y='{y - 14}' width='30' height='15' rx='7.5' fill='{ACCENT}' fill-opacity='.14' "
+            f"stroke='{ACCENT}' stroke-opacity='.6'/>"
+            + text(f"{pill_x + 15:.1f}", y - 3, rank(metric, data[metric]),
+                   MONO, 9, ACCENT, "text-anchor='middle' font-weight='700'")
+            + "</g>"
+        )
+    style = (
+        "<style>@keyframes rk{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}"
+        ".rk{opacity:0;animation:rk .7s ease-out forwards}"
+        "@media (prefers-reduced-motion:reduce){.rk{opacity:1;animation:none}}</style>"
+    )
+    summary = ", ".join(f"{value} {label} (rank {rank(metric, data[metric])})" for metric, value, label in cells)
+    return style + "".join(parts), summary
 
 
 def render_languages_row(shares, y=266):

@@ -1,14 +1,15 @@
-name: Update Profile Assets
+name: Update README assets
 
 on:
   push:
     branches: [main]
     paths:
-      - .github/workflows/update-stats.yml
+      - .github/workflows/update-readme.yml
       - .github/scripts/generate_profile_assets.py
+      - README.md
   schedule:
-    # Hourly, off the top of the hour when GitHub's scheduler is congested.
-    - cron: '17 * * * *'
+    # Every 6 hours, off the top of the hour when GitHub's scheduler is congested.
+    - cron: '17 */6 * * *'
   workflow_dispatch:
 
 concurrency:
@@ -16,7 +17,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  update-stats:
+  update-readme:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
