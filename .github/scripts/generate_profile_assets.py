@@ -297,7 +297,20 @@ def render_identity(p):
     ])
 
 
-def render_stats_row(data, y=218):
+def render_rank_tag(x, y, label, top):
+    # Tracked mono micro-label with a hairline underline; only SSS/SS shimmer.
+    width = len(label) * 5.4 + (len(label) - 1) * 1.6
+    color = ACCENT if top else MUTED
+    shimmer = " class='shimmer'" if top else ""
+    return (
+        f"<g{shimmer}>"
+        + text(f"{x:.1f}", y, label, MONO, 9, color, "font-weight='700' letter-spacing='1.6'")
+        + f"<line x1='{x:.1f}' y1='{y + 4}' x2='{x + width:.1f}' y2='{y + 4}' stroke='{color}' "
+        f"stroke-opacity='{0.9 if top else 0.45}' stroke-width='1'/></g>"
+    )
+
+
+def render_stats_row(data, y=228):
     cells = [  # (metric, value, label)
         ("contributions", compact(data["contributions"]), "contributions"),
         ("followers", str(data["followers"]), "followers"),
@@ -310,28 +323,31 @@ def render_stats_row(data, y=218):
     cell_w = (WIDTH - 76) / len(cells)
     parts = []
     for index, (metric, value, label) in enumerate(cells):
-        x = 38 + index * cell_w
-        pill_x = x + cell_w - 40
+        x = 38 + index * cell_w + (14 if index else 0)
+        tier = rank(metric, data[metric])
         parts.append(
             f"<g class='rk' style='animation-delay:{index * 0.12:.2f}s'>"
+            + render_rank_tag(x, y - 28, tier, tier in ("SSS", "SS"))
             + text(f"{x:.1f}", y, value, SERIF, 30, ACCENT if index < 3 else INK, "font-weight='500'")
-            + text(f"{x:.1f}", y + 18, label.upper(), MONO, 10, MUTED, "letter-spacing='1'")
-            + f"<rect x='{pill_x:.1f}' y='{y - 14}' width='30' height='15' rx='7.5' fill='{ACCENT}' fill-opacity='.14' "
-            f"stroke='{ACCENT}' stroke-opacity='.6'/>"
-            + text(f"{pill_x + 15:.1f}", y - 3, rank(metric, data[metric]),
-                   MONO, 9, ACCENT, "text-anchor='middle' font-weight='700'")
+            + text(f"{x:.1f}", y + 17, label.upper(), MONO, 10, MUTED, "letter-spacing='1'")
             + "</g>"
         )
+        if index:
+            parts.append(
+                f"<line x1='{x - 14:.1f}' y1='{y - 30}' x2='{x - 14:.1f}' y2='{y + 18}' stroke='{BORDER}'/>"
+            )
     style = (
         "<style>@keyframes rk{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}"
+        "@keyframes shimmer{50%{opacity:.45}}"
         ".rk{opacity:0;animation:rk .7s ease-out forwards}"
-        "@media (prefers-reduced-motion:reduce){.rk{opacity:1;animation:none}}</style>"
+        ".shimmer{animation:shimmer 2.8s ease-in-out infinite}"
+        "@media (prefers-reduced-motion:reduce){.rk{opacity:1;animation:none}.shimmer{animation:none}}</style>"
     )
     summary = ", ".join(f"{value} {label} (rank {rank(metric, data[metric])})" for metric, value, label in cells)
     return style + "".join(parts), summary
 
 
-def render_languages_row(shares, y=266):
+def render_languages_row(shares, y=270):
     bar_x, bar_w = 38, WIDTH - 76
     parts = [f"<clipPath id='bar'><rect x='{bar_x}' y='{y}' width='{bar_w}' height='6' rx='3'/></clipPath><g clip-path='url(#bar)'>"]
     x = bar_x
